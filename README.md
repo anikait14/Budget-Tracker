@@ -1,137 +1,119 @@
+# Personal Finance Analytics Platform
 
-# Personal Budget Tracker
+An upgrade of the original Python/Tkinter Budget Tracker. It combines
+transaction management, a persistent SQL database, a pandas reporting
+pipeline, an interactive Power BI report, and local machine-learning category suggestions.
 
-A Python desktop application for managing personal finances through a graphical user interface built with Tkinter. Users can track income, expenses, and account balances, manage transactions, and organize financial records. Data is stored locally in a **CSV file**, allowing transactions to persist between application sessions without requiring a database.
+## Power BI dashboard
 
-## Setup
+![Personal Finance Analytics Power BI dashboard using 336 synthetic 2026 transactions](assets/power-bi-dashboard.webp)
 
-Clone the repository and navigate to the project directory:
-
-```bash
-git clone <your-repository-url>
-cd <your-repository-folder>
-```
-
-Install the optional dependency required for Excel export:
-
-```bash
-python -m pip install openpyxl
-```
-
-Run the application:
-
-```bash
-python "Budget_Project (1).py"
-```
-
-The application opens in a Tkinter desktop window. Python with Tkinter support is required.
-
-## Desktop UI
-
-The application provides a graphical dashboard for tracking and managing financial transactions.
-
-| **Component** | **Description** |
-| ------------- | --------------- |
-| Dashboard | Displays total income, expenses, current balance, and transaction count |
-| Add Transaction | Records new income or expense transactions |
-| Edit Transaction | Updates existing transaction details |
-| Delete Transaction | Removes selected transactions |
-| Search | Searches transaction records |
-| Category Filter | Displays transactions belonging to a selected category |
-| Transaction History | Displays all recorded transactions in a table |
-| Export | Exports financial records to CSV or Excel files |
-
-The interface uses Tkinter and ttk widgets with a customized layout, styled buttons, and color-coded transaction information.
-
-## Transaction Data
-
-Each transaction contains the following fields:
-
-| **Field** | **Description** |
-| --------- | --------------- |
-| Date | Transaction date in YYYY-MM-DD format |
-| Type | Income or Expense |
-| Category | User-defined transaction category |
-| Amount | Positive numerical value |
-| Description | Optional transaction details |
+The report contains five DAX KPIs, a monthly income-versus-expense chart,
+a category spending breakdown, and a net cash flow trend. A month slicer
+filters the report through a one-to-many Calendar-to-Transactions relationship.
+The synthetic annual data contains 336 transactions and $34,800 in income.
+The December filter was manually verified against the Python pipeline: 28
+transactions, $2,900 income, $2,150.54 expenses, and $749.46 net cash flow.
+The screenshot uses fictional data only.
 
 ## Features
 
-### Transaction Management
+- Add, search, filter, edit and delete income and expense transactions.
+- SQLite persistence, stable transaction IDs and exact integer-cent arithmetic.
+- One-time migration from the original CSV (the CSV is left untouched).
+- CSV and formatted Excel exports; analytics exports omit descriptions.
+- Monthly income, expense, net cash flow and category reporting.
+- Category suggestions using TF-IDF and logistic regression; users approve
+  suggestions before the UI fills the category.
+- Unusual-expense screening using the interquartile range (IQR) of earlier
+  expenses in the same category. This is not fraud detection.
+- Reproducible synthetic demo data and an interactive Power BI report with a build guide.
+- Automated regression tests.
 
-The application supports creating, viewing, updating, and deleting financial transactions.
+## Setup
 
-- Add income and expense records.
-- Edit or delete existing transactions.
-- Validate dates and transaction amounts.
-- Search transactions and filter records by category.
+Requires Python 3.10+ with Tkinter (install Python 3.12 for the tested environment).
+From the repository root:
 
-### Financial Dashboard
-
-The dashboard automatically calculates and displays:
-
-- Total income
-- Total expenses
-- Current balance (income minus expenses)
-- Total number of transactions
-
-Dashboard values update when transactions are added, edited, or deleted.
-
-### Data Storage
-
-Transactions are stored locally in `budget_data.csv` using Python's built-in CSV module.
-
-- The CSV file is automatically created if it does not exist.
-- Transactions are loaded when the application starts.
-- Changes are saved automatically after transactions are added, updated, or deleted.
-- Data persists between application sessions.
-
-### Data Export
-
-Users can export their transaction history into:
-
-- **CSV (.csv):** For storing and sharing transaction records.
-- **Excel (.xlsx):** For viewing formatted financial data in spreadsheet applications.
-
-Excel export uses the OpenPyXL library and includes formatted headers, date and currency formatting, column sizing, and filtering.
-
-## Tech Stack
-
-| **Technology** | **Purpose** |
-| -------------- | ----------- |
-| Python | Application logic and data processing |
-| Tkinter / ttk | Graphical user interface |
-| CSV | Local transaction storage |
-| OpenPyXL | Excel file generation and formatting |
-| datetime | Date handling and validation |
-| collections | Financial data organization |
-
-## Project Structure
-
-```text
-Personal-Budget-Tracker/
-│
-├── Budget_Project (1).py    # Main application
-├── README.md                # Project documentation
-└── budget_data.csv          # Automatically generated transaction data
+```powershell
+python -m venv .venv
+.venv\Scripts\python.exe -m pip install -r requirements.txt
+.venv\Scripts\python.exe Budget_Project.py
 ```
 
-The application generates `budget_data.csv` when first launched.
+Inputs and reports are local. The app opens `budget_data.db` in the current
+working directory. If `budget_data.csv` from the old version exists there,
+the initial migration validates and imports every row in a single SQL
+transaction, records a marker to avoid duplicate imports, and never modifies
+the source file. Invalid CSV rows stop migration with a line number; correct
+the source after making a backup, then restart. Do not edit or delete the
+database just to retry migration. Back up your database before upgrades.
+The desktop app also supports the standard CSV/Excel exports.
 
-## Usage
+## Run analytics on synthetic data
 
-1. Launch the application using the setup instructions.
-2. Enter the transaction date, type, category, amount, and optional description.
-3. Click **Add Transaction** to save the record.
-4. View updated financial totals on the dashboard.
-5. Select a transaction to edit or delete it.
-6. Use the search field or category filter to find specific transactions.
-7. Click **Export Excel** to save transaction records as an Excel or CSV file.
+```powershell
+.venv\Scripts\python.exe demo_data.py --db demo.db
+.venv\Scripts\python.exe analytics.py --db demo.db --out reports/demo --month 2026-12
+.venv\Scripts\python.exe insights.py --db demo.db --suggest "grocery supermarket"
+.venv\Scripts\python.exe insights.py --db demo.db --evaluate
+.venv\Scripts\python.exe insights.py --db demo.db --outliers
+```
 
-## Future Improvements
+The demo generator creates 336 fictional transactions and refuses to overwrite
+an existing database. The reports contain transaction facts, monthly totals
+and expenses by category. Replace demo.db with budget_data.db for local
+analysis of your own data, but never publish personal financial data.
 
-- Add financial charts and spending visualizations.
-- Implement monthly budgets and spending limits.
-- Introduce recurring income and expense transactions.
-- Add advanced reporting and date-based filtering.
-- Integrate a database for more scalable data management.
+Follow [Power BI Desktop setup](docs/power-bi.md) for the Power Query steps,
+date dimension, DAX measures, and chart layout. The completed report was built
+and checked in Power BI Desktop on Windows; the screenshot is included, not
+the local PBIX file. Recreate it with the guide and generated demo data.
+
+## Architecture
+
+```mermaid
+flowchart TD
+    GUI[Tkinter transaction manager] --> DB[BudgetStore: SQLite]
+    CSV[Legacy CSV] -->|one-time validated import| DB
+    DB --> Analytics[pandas aggregation and exports]
+    Analytics --> BI[Power BI Desktop]
+    DB --> ML[TF-IDF and logistic regression]
+    DB --> IQR[Historical IQR screening]
+    ML -->|user-approved suggestion| GUI
+```
+
+| File | Purpose |
+| --- | --- |
+| Budget_Project.py | Existing desktop interface and UI integration |
+| database.py | Validation, SQL queries, migration and exact money totals |
+| analytics.py | Reporting pipeline and deterministic local monthly narrative |
+| demo_data.py | Reproducible synthetic financial dataset |
+| insights.py | Category suggestions, evaluation, and unusual expense screening |
+| docs/power-bi.md | Power Query, data model, DAX and visualization instructions |
+| docs/implementation-notes.md | Interview-ready explanation of design and trade-offs |
+| tests/ | Automated regression checks |
+
+## Tests
+
+```powershell
+.venv\Scripts\python.exe -m unittest discover -s tests -v
+```
+
+The tests use temporary databases and never read real financial records.
+CI runs the same suite using Python 3.12. All 12 tests passed locally and the
+initial GitHub Actions run succeeded. The desktop app was launched on Windows
+and five test transactions persisted across a restart. The remaining UI paths
+(edit, delete, export, ML suggestions) still need separate manual smoke checks.
+
+## Limitations and future work
+
+This is a single-user educational prototype, not a production banking system.
+SQLite is not encrypted in this app, and data is stored locally. A local
+deterministic narrative is included; no LLM API or secret key is needed or
+implemented yet. Category suggestions require enough history and are not
+automatically saved. The demonstration evaluation uses a tiny synthetic
+holdout: it is not evidence of production performance. More diverse labeled
+data, calibrated confidence thresholds, temporal evaluation and monitoring
+would be needed for real-world use. The Power BI report was validated using synthetic data; report refresh and
+portability on other computers have not been verified.

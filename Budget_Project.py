@@ -1,12 +1,19 @@
 import csv
 import os
 from datetime import date
-from collections import defaultdict
+from decimal import Decimal
+import sqlite3
+from database import BudgetStore, FIELDNAMES
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
 DATA_FILE = "budget_data.csv"
-FIELDNAMES = ["date", "type", "category", "amount", "description"]
+DATABASE_FILE = "budget_data.db"
+
+
+def safe_spreadsheet_text(value):
+    """Prevent a text field from becoming a spreadsheet formula on export."""
+    return "'" + value if value.lstrip().startswith(("=", "+", "-", "@")) else value
 
 
 class BudgetTrackerApp:
@@ -16,15 +23,13 @@ class BudgetTrackerApp:
         self.root.geometry("1100x720")
         self.root.minsize(900, 600)
 
-        self.transactions = []
+        self.store = BudgetStore(DATABASE_FILE, legacy_csv=DATA_FILE)
         self.search_var = tk.StringVar()
-        self.category_filter_var = tk.StringVar(value="All categories")
-        self.editing_index = None
+        self.category_filter_var = tk.StringVar(value="(All categories)")
+        self.editing_id = None
 
-        self.create_file_if_missing()
         self.configure_styles()
         self.create_widgets()
-        self.load_transactions()
         self.refresh_table()
         self.update_summary()
 
@@ -54,13 +59,6 @@ class BudgetTrackerApp:
                         font=("Segoe UI", 10, "bold"), padding=8)
         style.map("Treeview", background=[("selected", "#b9dcd4")],
                   foreground=[("selected", "#17324d")])
-
-    def create_file_if_missing(self):
-        """Creates the CSV file with headers if it does not already exist."""
-        if not os.path.exists(DATA_FILE):
-            with open(DATA_FILE, "w", newline="", encoding="utf-8") as file:
-                writer = csv.DictWriter(file, fieldnames=FIELDNAMES)
-                writer.writeheader()
 
     def create_widgets(self):
         self.root.configure(bg="#f4f7fb")
@@ -107,6 +105,12 @@ class BudgetTrackerApp:
         ttk.Label(input_frame, text="Description:").grid(row=1, column=2, padx=5, pady=5, sticky="w")
         self.description_entry = ttk.Entry(input_frame, width=45)
         self.description_entry.grid(row=1, column=3, columnspan=3, padx=5, pady=5, sticky="we")
+        ttk.Button(input_frame, text="Suggest Category", command=self.suggest_category).grid(
+            row=2, column=3, padx=5, pady=5, sticky="w"
+        )
+        ttk.Button(input_frame, text="Export Analytics", command=self.export_analytics).grid(
+            row=2, column=5, padx=5, pady=5, sticky="e"
+        )
 
         button_frame = ttk.Frame(content, style="App.TFrame", padding=(0, 0, 0, 10))
         button_frame.pack(fill="x")
@@ -167,73 +171,32 @@ class BudgetTrackerApp:
         value_label.pack(anchor="w", pady=(4, 0))
         return value_label
 
-    def load_transactions(self):
-        """Loads all transactions from the CSV file into the program."""
-        self.transactions.clear()
-
-        with open(DATA_FILE, "r", newline="", encoding="utf-8") as file:
-            reader = csv.DictReader(file)
-
-            for row in reader:
-                try:
-                    row["amount"] = float(row["amount"])
-                    self.transactions.append(row)
-                except ValueError:
-                    # Skips corrupted rows instead of crashing the app
-                    continue
-
-    def save_transactions(self):
-        """Writes the current transaction list back to the CSV file."""
-        with open(DATA_FILE, "w", newline="", encoding="utf-8") as file:
-            writer = csv.DictWriter(file, fieldnames=FIELDNAMES)
-            writer.writeheader()
-
-            for transaction in self.transactions:
-                writer.writerow({
-                    "date": transaction["date"],
-                    "type": transaction["type"],
-                    "category": transaction["category"],
-                    "amount": f"{float(transaction['amount']):.2f}",
-                    "description": transaction["description"]
-                })
-
     def refresh_table(self):
-        """Refreshes the visible table in the Tkinter window."""
+        """Use stable SQL primary keys as the Treeview row identifiers."""
         for item in self.tree.get_children():
             self.tree.delete(item)
-
         self.refresh_category_filter()
-        search_text = self.search_var.get().strip().lower()
-        visible_count = 0
-        for index, transaction in enumerate(self.transactions):
-            searchable = " ".join(str(transaction[field]) for field in FIELDNAMES).lower()
-            if search_text and search_text not in searchable:
-                continue
-            selected_category = self.category_filter_var.get()
-            if selected_category != "All categories" and transaction["category"] != selected_category:
-                continue
+        category = self.category_filter_var.get()
+        transactions = self.store.list_transactions(
+            search=self.search_var.get(),
+            category=None if category == "(All categories)" else category,
+        )
+        for transaction in transactions:
             self.tree.insert(
-                "",
-                "end",
-                iid=str(index),
-                values=(
-                    transaction["date"],
-                    transaction["type"],
-                    transaction["category"],
-                    f"${float(transaction['amount']):.2f}",
-                    transaction["description"]
-                ),
-                tags=(transaction["type"].lower(),)
+                "", "end", iid=str(transaction["id"]),
+                values=(transaction["date"], transaction["type"], transaction["category"],
+                        f"${transaction['amount']:.2f}", transaction["description"]),
+                tags=(transaction["type"].lower(),),
             )
-            visible_count += 1
-        self.status_label.configure(text=f"Showing {visible_count} of {len(self.transactions)} transactions")
+        self.status_label.configure(
+            text=f"Showing {len(transactions)} of {self.store.summary()['count']} transactions"
+        )
 
     def refresh_category_filter(self):
-        categories = sorted({transaction["category"] for transaction in self.transactions})
-        values = ["All categories"] + categories
+        values = ["(All categories)"] + self.store.categories()
         self.category_filter.configure(values=values)
         if self.category_filter_var.get() not in values:
-            self.category_filter_var.set("All categories")
+            self.category_filter_var.set("(All categories)")
 
     def add_transaction(self):
         transaction_date = self.date_entry.get().strip()
@@ -242,40 +205,26 @@ class BudgetTrackerApp:
         amount_text = self.amount_entry.get().strip()
         description = self.description_entry.get().strip()
 
-        if not transaction_date or not transaction_type or not category or not amount_text:
-            messagebox.showerror("Missing Information", "Please fill in date, type, category, and amount.")
-            return
-
-        try:
-            date.fromisoformat(transaction_date)
-            amount = float(amount_text)
-            if amount <= 0:
-                raise ValueError
-        except ValueError:
-            messagebox.showerror("Invalid Information", "Use a valid date (YYYY-MM-DD) and positive amount.")
-            return
-
         transaction = {
             "date": transaction_date,
             "type": transaction_type,
             "category": category,
-            "amount": amount,
-            "description": description
+            "amount": amount_text,
+            "description": description,
         }
-
-        if self.editing_index is None:
-            self.transactions.append(transaction)
-            status = "Transaction added successfully"
-        else:
-            self.transactions[self.editing_index] = transaction
-            status = "Transaction updated successfully"
-            self.editing_index = None
-            self.add_button.configure(text="Add Transaction")
-        self.save_transactions()
+        try:
+            if self.editing_id is None:
+                self.store.add(transaction)
+                status = "Transaction added successfully"
+            else:
+                self.store.update(self.editing_id, transaction)
+                status = "Transaction updated successfully"
+        except (ValueError, sqlite3.Error) as exc:
+            messagebox.showerror("Cannot save transaction", str(exc))
+            return
         self.refresh_table()
         self.update_summary()
         self.clear_inputs(keep_date=True)
-
         self.status_label.configure(text=status)
 
     def edit_selected(self):
@@ -285,15 +234,20 @@ class BudgetTrackerApp:
             messagebox.showerror("No Selection", "Please select a transaction to edit.")
             return
 
-        self.editing_index = int(selected_item[0])
-        transaction = self.transactions[self.editing_index]
+        self.editing_id = int(selected_item[0])
+        try:
+            transaction = self.store.get(self.editing_id)
+        except (ValueError, sqlite3.Error) as exc:
+            messagebox.showerror("Cannot edit transaction", str(exc))
+            self.clear_inputs()
+            return
         self.date_entry.delete(0, tk.END)
         self.date_entry.insert(0, transaction["date"])
         self.type_box.set(transaction["type"])
         self.category_entry.delete(0, tk.END)
         self.category_entry.insert(0, transaction["category"])
         self.amount_entry.delete(0, tk.END)
-        self.amount_entry.insert(0, transaction["amount"])
+        self.amount_entry.insert(0, str(transaction["amount"]))
         self.description_entry.delete(0, tk.END)
         self.description_entry.insert(0, transaction["description"])
         self.add_button.configure(text="Save Changes")
@@ -310,16 +264,20 @@ class BudgetTrackerApp:
         if not confirm:
             return
 
-        selected_index = int(selected_item[0])
-        self.transactions.pop(selected_index)
-
-        self.save_transactions()
+        selected_id = int(selected_item[0])
+        try:
+            self.store.delete(selected_id)
+        except (ValueError, sqlite3.Error) as exc:
+            messagebox.showerror("Cannot delete transaction", str(exc))
+            return
+        if self.editing_id == selected_id:
+            self.clear_inputs()
         self.refresh_table()
         self.update_summary()
         self.status_label.configure(text="Transaction deleted")
 
     def clear_inputs(self, keep_date=False):
-        self.editing_index = None
+        self.editing_id = None
         self.add_button.configure(text="Add Transaction")
         if not keep_date:
             self.date_entry.delete(0, tk.END)
@@ -330,8 +288,43 @@ class BudgetTrackerApp:
         self.amount_entry.delete(0, tk.END)
         self.description_entry.delete(0, tk.END)
 
+    def suggest_category(self):
+        try:
+            from insights import suggest_category
+            result = suggest_category(self.store, self.description_entry.get(), self.type_box.get())
+        except ImportError:
+            messagebox.showinfo("Optional ML dependency", "Install dependencies: python -m pip install -r requirements.txt")
+            return
+        except (ValueError, sqlite3.Error) as exc:
+            messagebox.showinfo("Category suggestion unavailable", str(exc))
+            return
+        if result is None:
+            messagebox.showinfo("Category suggestion", "Unknown wording. Select a category manually.")
+            return
+        category, score = result
+        if messagebox.askyesno("Category suggestion",
+                f"Suggested category: {category}. Model score: {score:.2f}. Use this category?"):
+            self.category_entry.delete(0, tk.END)
+            self.category_entry.insert(0, category)
+
+    def export_analytics(self):
+        destination = filedialog.askdirectory(title="Select analytics report folder")
+        if not destination:
+            return
+        try:
+            from analytics import export_reports
+            count = export_reports(self.store, destination)
+        except ImportError:
+            messagebox.showinfo("Analytics dependency", "Install dependencies: python -m pip install -r requirements.txt")
+            return
+        except (ValueError, sqlite3.Error, OSError) as exc:
+            messagebox.showerror("Export failed", str(exc))
+            return
+        self.status_label.configure(text=f"Exported {count} transactions for analytics")
+
     def export_transactions(self):
-        if not self.transactions:
+        transactions = self.store.list_transactions()
+        if not transactions:
             messagebox.showinfo("Nothing to Export", "Add at least one transaction before exporting.")
             return
 
@@ -347,13 +340,13 @@ class BudgetTrackerApp:
             with open(destination, "w", newline="", encoding="utf-8") as file:
                 writer = csv.DictWriter(file, fieldnames=FIELDNAMES)
                 writer.writeheader()
-                for transaction in self.transactions:
+                for transaction in transactions:
                     writer.writerow({
                         "date": transaction["date"],
                         "type": transaction["type"],
-                        "category": transaction["category"],
-                        "amount": f"{float(transaction['amount']):.2f}",
-                        "description": transaction["description"]
+                        "category": safe_spreadsheet_text(transaction["category"]),
+                        "amount": f"{transaction['amount']:.2f}",
+                        "description": safe_spreadsheet_text(transaction["description"])
                     })
         else:
             try:
@@ -377,14 +370,14 @@ class BudgetTrackerApp:
                 cell.font = Font(bold=True, color="FFFFFF")
                 cell.fill = PatternFill("solid", fgColor="17324D")
 
-            for transaction in self.transactions:
+            for transaction in transactions:
                 transaction_date = date.fromisoformat(transaction["date"])
                 sheet.append([
                     transaction_date,
                     transaction["type"],
-                    transaction["category"],
+                    safe_spreadsheet_text(transaction["category"]),
                     float(transaction["amount"]),
-                    transaction["description"]
+                    safe_spreadsheet_text(transaction["description"])
                 ])
 
             for cell in sheet["A"][1:]:
@@ -399,31 +392,27 @@ class BudgetTrackerApp:
             sheet.auto_filter.ref = sheet.dimensions
             workbook.save(destination)
 
-        self.status_label.configure(text=f"Exported {len(self.transactions)} transactions")
+        self.status_label.configure(text=f"Exported {len(transactions)} transactions")
 
     def update_summary(self):
-        total_income = 0
-        total_expenses = 0
-        expenses_by_category = defaultdict(float)
-
-        for transaction in self.transactions:
-            amount = float(transaction["amount"])
-
-            if transaction["type"] == "Income":
-                total_income += amount
-            else:
-                total_expenses += amount
-                expenses_by_category[transaction["category"]] += amount
-
+        summary = self.store.summary()
+        total_income = Decimal(summary["income"]) / 100
+        total_expenses = Decimal(summary["expenses"]) / 100
         balance = total_income - total_expenses
         self.income_value.configure(text=f"${total_income:,.2f}")
         self.expense_value.configure(text=f"${total_expenses:,.2f}")
         self.balance_value.configure(text=f"${balance:,.2f}")
         self.balance_value.configure(foreground="#16705e" if balance >= 0 else "#b84b4b")
-        self.count_value.configure(text=str(len(self.transactions)))
+        self.count_value.configure(text=str(summary["count"]))
 
 
 if __name__ == "__main__":
     root = tk.Tk()
-    app = BudgetTrackerApp(root)
-    root.mainloop()
+    try:
+        app = BudgetTrackerApp(root)
+    except (ValueError, sqlite3.Error, OSError) as exc:
+        messagebox.showerror("Unable to open budget", str(exc), parent=root)
+        root.destroy()
+    else:
+        root.mainloop()
+

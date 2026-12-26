@@ -1,0 +1,12 @@
+__pycache__/
+*.py[cod]
+.venv/
+.env
+*.db
+*.db-*
+*.sqlite*
+budget_data.csv
+reports/
+*.xlsx
+*.pbix
+*.csv
