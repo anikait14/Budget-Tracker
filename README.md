@@ -2,7 +2,19 @@
 
 An upgrade of the original Python/Tkinter Budget Tracker. It combines
 transaction management, a persistent SQL database, a pandas reporting
-pipeline, and local machine-learning category suggestions.
+pipeline, an interactive Power BI report, and local machine-learning category suggestions.
+
+## Power BI dashboard
+
+![Personal Finance Analytics Power BI dashboard using 336 synthetic 2026 transactions](assets/power-bi-dashboard.webp)
+
+The report contains five DAX KPIs, a monthly income-versus-expense chart,
+a category spending breakdown, and a net cash flow trend. A month slicer
+filters the report through a one-to-many Calendar-to-Transactions relationship.
+The synthetic annual data contains 336 transactions and $34,800 in income.
+The December filter was manually verified against the Python pipeline: 28
+transactions, $2,900 income, $2,150.54 expenses, and $749.46 net cash flow.
+The screenshot uses fictional data only.
 
 ## Features
 
@@ -15,7 +27,7 @@ pipeline, and local machine-learning category suggestions.
   suggestions before the UI fills the category.
 - Unusual-expense screening using the interquartile range (IQR) of earlier
   expenses in the same category. This is not fraud detection.
-- Reproducible synthetic demo data and a Power BI build guide.
+- Reproducible synthetic demo data and an interactive Power BI report with a build guide.
 - Automated regression tests.
 
 ## Setup
@@ -54,8 +66,9 @@ and expenses by category. Replace demo.db with budget_data.db for local
 analysis of your own data, but never publish personal financial data.
 
 Follow [Power BI Desktop setup](docs/power-bi.md) for the Power Query steps,
-date dimension, DAX measures, and chart layout. No PBIX file is included:
-build and validate that part on Windows.
+date dimension, DAX measures, and chart layout. The completed report was built
+and checked in Power BI Desktop on Windows; the screenshot is included, not
+the local PBIX file. Recreate it with the guide and generated demo data.
 
 ## Architecture
 
@@ -88,8 +101,10 @@ flowchart TD
 ```
 
 The tests use temporary databases and never read real financial records.
-CI runs the same suite using Python 3.12. The graphical Tkinter interface
-requires a desktop display and still needs a manual smoke test on Windows.
+CI runs the same suite using Python 3.12. All 12 tests passed locally and the
+initial GitHub Actions run succeeded. The desktop app was launched on Windows
+and five test transactions persisted across a restart. The remaining UI paths
+(edit, delete, export, ML suggestions) still need separate manual smoke checks.
 
 ## Limitations and future work
 
@@ -100,5 +115,5 @@ implemented yet. Category suggestions require enough history and are not
 automatically saved. The demonstration evaluation uses a tiny synthetic
 holdout: it is not evidence of production performance. More diverse labeled
 data, calibrated confidence thresholds, temporal evaluation and monitoring
-would be needed for real-world use. Power BI Desktop setup and PBIX validation
-must be completed separately.
+would be needed for real-world use. The Power BI report was validated using synthetic data; report refresh and
+portability on other computers have not been verified.

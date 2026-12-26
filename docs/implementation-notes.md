@@ -46,9 +46,9 @@ totals be reconciled? How does a groupby differ from a SQL GROUP BY?
 
 The guide creates a fact table plus Calendar dimension, a simple star-style
 model. Power Query imports/transforms data and DAX calculates measures in
-filter context. Slicers change totals dynamically. Power BI Desktop and its
-PBIX need to be built and checked on Windows; the included artifacts are the
-data pipeline and reproducible instructions.
+filter context. Slicers change totals dynamically. The Power BI report was built on Windows and tested with the December slicer:
+all five KPI cards updated, and the count changed from 336 to 28. The repository
+includes the screenshot and reproducible building instructions, not the PBIX.
 
 Interview: What's the difference between Power Query and DAX? Why does a
 measure respond to a slicer? Why avoid double-counting preaggregated tables?
@@ -81,9 +81,8 @@ data leakage, precision/recall/F1, the IQR rule, and why human review matters.
 
 Unit/integration tests cover CRUD, exact money arithmetic, persistence,
 parameterized inputs, migration rollback, reports, privacy, ML and the
-outlier rule. GitHub Actions can reproduce the suite on each push. The app
-still needs a Windows GUI smoke test: add, edit, filter, delete and export
-using synthetic records. Review the changes on a feature branch before merge.
+outlier rule. GitHub Actions can reproduce the suite on each push. The app was launched on Windows and five test records survived restart;
+additional manual edit, filter, delete, and export checks remain. Review the changes on a feature branch before merge.
 Never commit private databases, report exports, credentials or a PBIX with
 private data. This is an AI-assisted implementation; be ready to reproduce
 and explain its design honestly in interviews rather than claiming independent
